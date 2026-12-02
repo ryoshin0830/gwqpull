@@ -108,8 +108,18 @@ exit 0
   write('gh', `#!/bin/sh
 case "$1" in
   --version) echo "gh version 2.50.0"; exit 0 ;;
+  auth)
+    case "$2" in
+      status) printf '{"hosts":{"github.com":[{"state":"success","active":true,"login":"personal"},{"state":"success","active":false,"login":"work"}]}}\\n'; exit 0 ;;
+      token) [ "$6" = "work" ] && echo "work-token" && exit 0; exit 1 ;;
+    esac
+    exit 1 ;;
   pr)
     [ "$2" = "view" ] || exit 1
+    if [ -n "$GWQPULL_TEST_PR_ACCOUNT" ] && [ "$GH_TOKEN" != "$GWQPULL_TEST_PR_ACCOUNT-token" ]; then
+      echo "GraphQL: Could not resolve to a Repository" >&2
+      exit 1
+    fi
     if [ -n "$GWQPULL_TEST_FORK_MISSING" ]; then
       printf '{"headRefName":"pr/source","state":"OPEN","title":"Review PR"}\\n'
       exit 0
@@ -462,6 +472,20 @@ test('an untracked file neither blocks the fast-forward nor is lost to it', () =
   const second = out(run(['--json', '-n', 'https://github.com/alice/api/pull/42']));
   assert.equal(git(second.path, 'rev-parse', 'HEAD'), prCommit2, 'it should follow the PR head');
   assert.equal(readFileSync(join(second.path, 'review-notes.txt'), 'utf8'), 'keep this note\n');
+});
+
+// gh only ever asks its active account. Someone logged in to a personal and an
+// enterprise-managed account on the same host gets "Could not resolve to a
+// Repository" for every PR the active one cannot see.
+test('a PR visible only to an inactive gh account still resolves', () => {
+  resetClone();
+  git(originDir, 'update-ref', 'refs/pull/42/head', prCommit1);
+
+  const j = out(run(['--json', '-n', 'https://github.com/alice/api/pull/42'],
+    { env: { GWQPULL_TEST_PR_ACCOUNT: 'work' } }));
+
+  assert.equal(j.pr, 42);
+  assert.equal(git(j.path, 'rev-parse', 'HEAD'), prCommit1);
 });
 
 test('an unrelated existing pr-N branch is not changed by a PR URL', () => {

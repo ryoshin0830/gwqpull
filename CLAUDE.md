@@ -230,6 +230,21 @@ instead of being advanced silently.
 The fork case must warn that no upstream is set. Collapsing these into "just
 use headRefName" breaks two of the three.
 
+### I9a. A PR is looked up with every gh account on its host
+
+`gh pr view` asks only the host's **active** account. A user logged in to a
+personal account and an enterprise-managed (EMU) one on `github.com` got
+`Could not resolve to a Repository` for every company PR, because the active
+one was personal — and a shell `gh()` wrapper that switches accounts never
+runs, since we spawn the binary. So a failed lookup is retried once per
+inactive account from `gh auth status --hostname <host> --json hosts`, with
+that account's token in `GH_TOKEN` (github.com, `*.ghe.com`) and
+`GH_ENTERPRISE_TOKEN` (GHES). The account that answered is narrated. An
+explicit `GH_TOKEN` still goes first. A gh too old for `auth status --json`
+just keeps the first error. Only the lookup is covered: the clone and the
+head's fetch go through git, whose credentials (ssh keys, a credential helper)
+are git's business, not ours.
+
 ### I9b. Ignored files are copied by default, and cannot fail the run
 
 A worktree gets what git tracks and nothing else, so it starts with no `.env`,
