@@ -1255,16 +1255,47 @@ function rememberPrBranch(dir, associationRef, sourceRef) {
   return git(dir, ['update-ref', associationRef, sourceRef], { stdio: 'ignore' }).status === 0;
 }
 
+// gh asks only the host's active account. With a personal and an
+// enterprise-managed account on the same host, the other one's repositories
+// answer "Could not resolve to a Repository", so a failed lookup is retried
+// once per inactive account gh is logged in to.
+function inactiveGhAccounts(host) {
+  const r = spawnSync('gh', ['auth', 'status', '--hostname', host, '--json', 'hosts'],
+    { encoding: 'utf8' });
+  try {
+    return (JSON.parse(r.stdout).hosts?.[host] ?? [])
+      .filter((a) => !a.active && a.state === 'success').map((a) => a.login);
+  } catch {
+    return []; // gh older than `auth status --json`: no fallback, the first error stands
+  }
+}
+
 async function resolvePrBranch(dir, url, prNumber, host) {
   await ensureTool('gh');
-  const r = spawnSync('gh', [
+  const viewPr = (env) => spawnSync('gh', [
     'pr', 'view', `${url}/pull/${prNumber}`,
     '--json', 'headRefName,isCrossRepository,state,title',
-  ], { encoding: 'utf8' });
+  ], { encoding: 'utf8', env });
+
+  let r = viewPr(process.env);
+  if (r.status !== 0) {
+    for (const login of inactiveGhAccounts(host)) {
+      const token = spawnSync('gh', ['auth', 'token', '-h', host, '-u', login],
+        { encoding: 'utf8' }).stdout?.trim();
+      if (!token) continue;
+      // GH_TOKEN covers github.com and *.ghe.com, GH_ENTERPRISE_TOKEN a GHES host.
+      const retry = viewPr({ ...process.env, GH_TOKEN: token, GH_ENTERPRISE_TOKEN: token });
+      if (retry.status === 0) {
+        log(`${dim('│')} ${dim(`via gh account ${login}`)}`);
+        r = retry;
+        break;
+      }
+    }
+  }
 
   if (r.status !== 0) {
     die('E_PR', `could not resolve PR #${prNumber}`, [
-      `check that \`gh auth login --hostname ${host}\` has been run`,
+      `every gh account on ${host} was tried; check that \`gh auth login --hostname ${host}\` has been run with one that can see it`,
       ...((r.stderr ?? '').trim().split('\n').filter(Boolean).slice(0, 3)),
     ]);
   }

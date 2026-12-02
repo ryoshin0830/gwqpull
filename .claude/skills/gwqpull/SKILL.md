@@ -168,7 +168,8 @@ Recovery:
 
 - `E_CLONE` on a bare `owner/repo` → the host was guessed as `github.com`.
   Ask the user for the full URL. Do NOT try other hosts.
-- `E_PR` → usually `gh auth login --hostname <host>` has not been run. Tell the
+- `E_PR` → usually no account in `gh auth status` for that host can see the
+  repository (every logged-in account is tried, active one first). Tell the
   user; do not attempt the login yourself.
 - `E_WORKTREE` naming a collision → a directory is in the way. Report it and ask.
   `-f` **moves** it to `<path>.bak-<timestamp>`, but that is the user's call.
